@@ -324,3 +324,44 @@ export async function listTenantTransactions(tenantDb, { organizationId, status,
     .limit(Math.min(100, Math.max(1, parseInt(limit, 10) || 50)))
     .lean();
 }
+/**
+ * Lists immutable ledger entries for one tenant.
+ */
+export async function listTenantLedgerEntries(tenantDb, {
+  organizationId,
+  accountType,
+  entryType,
+  currency,
+  limit = 50,
+  skip = 0
+}) {
+  const Ledger = getLedgerEntryModel(tenantDb);
+
+  const query = { organizationId };
+
+  if (accountType) query.accountType = accountType;
+  if (entryType) query.entryType = entryType;
+  if (currency) query.currency = currency;
+
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
+  const safeSkip = Math.max(0, parseInt(skip, 10) || 0);
+
+  const [entries, total] = await Promise.all([
+    Ledger.find(query)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(safeSkip)
+      .limit(safeLimit)
+      .lean(),
+    Ledger.countDocuments(query)
+  ]);
+
+  return {
+    entries,
+    pagination: {
+      total,
+      limit: safeLimit,
+      skip: safeSkip,
+      hasMore: safeSkip + entries.length < total
+    }
+  };
+}

@@ -5,7 +5,8 @@ import {
   createBillingTransaction,
   reverseBillingTransaction,
   getTransactionDetails,
-  listTenantTransactions
+  listTenantTransactions,
+  listTenantLedgerEntries
 } from "../services/billing.service.js";
 import { sendSuccess } from "../utils/response.util.js";
 
@@ -82,6 +83,24 @@ export async function listTransactions(req, res, next) {
     });
 
     return sendSuccess(res, transactions, "Transactions retrieved.", 200);
+  } catch (error) {
+    next(error);
+  }
+}
+export async function listLedgerEntries(req, res, next) {
+  try {
+    const { accountType, entryType, currency, limit, skip } = req.query;
+
+    const entries = await listTenantLedgerEntries(req.tenantDb, {
+      organizationId: req.organizationId,
+      accountType,
+      entryType,
+      currency: currency ? String(currency).trim().toUpperCase() : undefined,
+      limit,
+      skip
+    });
+
+    return sendSuccess(res, entries, "Ledger entries retrieved.", 200);
   } catch (error) {
     next(error);
   }

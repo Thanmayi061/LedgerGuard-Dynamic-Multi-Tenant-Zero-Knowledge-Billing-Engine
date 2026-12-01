@@ -150,8 +150,9 @@ test("Tenant Routes: POST /api/v1/tenants rejects regular tenant admin and forge
   assert.equal(resForged.status, 403);
   assert.equal(resForged.body.code, "PLATFORM_ADMIN_REQUIRED");
 
-  // Trusted platform admin generated via platform secret passes the authorization gate
-  const platformAdminToken = generatePlatformAdminToken("ledgerguard-platform-root-secret-2026");
+  // Test-only secret; never use a production platform secret in tests.
+  process.env.PLATFORM_ADMIN_SECRET = "ledgerguard-test-only-platform-secret";
+  const platformAdminToken = generatePlatformAdminToken(process.env.PLATFORM_ADMIN_SECRET);
 
   const resPlatformAdmin = await request(app)
     .get("/api/v1/tenants")

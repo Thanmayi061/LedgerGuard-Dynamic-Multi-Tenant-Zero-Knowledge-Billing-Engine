@@ -102,3 +102,10 @@ test("Billing Routes: Cross-tenant billing access violation is blocked", async (
   assert.equal(res.status, 403);
   assert.equal(res.body.code, "TENANT_ACCESS_DENIED");
 });
+test("Billing Routes: GET /ledger rejects unauthenticated requests with 401", async () => {
+  const res = await request(app)
+    .get("/api/v1/billing/ledger");
+
+  assert.equal(res.status, 401);
+  assert.equal(res.body.code, "UNAUTHORIZED");
+});

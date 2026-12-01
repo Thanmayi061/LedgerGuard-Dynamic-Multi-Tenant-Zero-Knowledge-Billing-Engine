@@ -6,7 +6,8 @@ import {
   createTransaction,
   reverseTransaction,
   getTransaction,
-  listTransactions
+  listTransactions,
+  listLedgerEntries
 } from "../controllers/billing.controller.js";
 import { authenticate, authorizeRole } from "../middleware/auth.middleware.js";
 import { resolveTenant } from "../middleware/tenant.middleware.js";
@@ -45,6 +46,7 @@ router.use(authenticate);
 router.post("/transactions", validateTransactionInput, resolveTenant, createTransaction);
 router.get("/transactions", resolveTenant, listTransactions);
 router.get("/transactions/:transactionId", resolveTenant, getTransaction);
+router.get("/ledger", resolveTenant, listLedgerEntries);
 
 // Reversal endpoint (role authorization checked before database connection)
 router.post("/transactions/:transactionId/reverse", authorizeRole("admin", "manager"), resolveTenant, reverseTransaction);

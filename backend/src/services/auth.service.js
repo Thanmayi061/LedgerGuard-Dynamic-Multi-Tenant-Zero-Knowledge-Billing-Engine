@@ -17,13 +17,18 @@ const TOKEN_ISSUER = "ledgerguard-api";
 let privateKey = env.JWT_PRIVATE_KEY;
 let publicKey = env.JWT_PUBLIC_KEY;
 
-// If keys are not provided in environment, generate a secure in-memory RSA key pair
+// Temporary in-memory keys are permitted only for isolated tests.
 if (!privateKey || !publicKey) {
+  if (!env.isTest) {
+    throw new Error("Persistent RSA JWT keys are required outside test mode.");
+  }
+
   const pair = crypto.generateKeyPairSync("rsa", {
     modulusLength: 2048,
     publicKeyEncoding: { type: "spki", format: "pem" },
     privateKeyEncoding: { type: "pkcs8", format: "pem" }
   });
+
   privateKey = pair.privateKey;
   publicKey = pair.publicKey;
 }
@@ -67,8 +72,8 @@ export function generateToken(payload) {
 }
 
 export function generatePlatformAdminToken(secret) {
-  const trustedSecret = process.env.PLATFORM_ADMIN_SECRET || "ledgerguard-platform-root-secret-2026";
-  if (!secret || secret !== trustedSecret) {
+  const trustedSecret = process.env.PLATFORM_ADMIN_SECRET;
+  if (!trustedSecret || !secret || secret !== trustedSecret) {
     throw Object.assign(new Error("Invalid platform administrator secret."), { statusCode: 401 });
   }
 

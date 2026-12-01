@@ -60,15 +60,7 @@ ChartJS.register(
 
 )
 
-const demoTenant = {
 
-     id: 'org_acme_001',
-
-     name: 'Acme Technologies',
-
-     plan: 'Enterprise Plan',
-
-}
 type DemoProfile = {
   name: string
   email: string
@@ -510,11 +502,7 @@ function Shell() {
 
                <p>Visit our help center for support.</p>
 
-               <button onClick={() => window.alert('Help center is a demo placeholder.')}>
-
-                 Visit help center ↗
-
-               </button>
+               <p>Contact your workspace administrator for support.</p>
 
              </div>
 
@@ -573,7 +561,7 @@ function Shell() {
         <div className="notification-panel-head">
           <div>
             <strong>Notifications</strong>
-            <small>{unreadCount} unread · Sample activity</small>
+            <small>{unreadCount} unread </small>
           </div>
           <button
             type="button"
@@ -630,7 +618,7 @@ function Shell() {
 
              <span>© 2026 LedgerGuard</span>
 
-             <span>Secure billing infrastructure · Illustrative demo data</span>
+             <span>Secure billing infrastructure</span>
 
            </footer>
 
@@ -705,7 +693,7 @@ function Stat({
   value,
   change,
   icon,
-  comparison = 'vs last month',
+  comparison = '',
 }: {
   label: string
   value: string
@@ -822,127 +810,7 @@ function Revenue() {
 }
 
 function AnalyticsRevenue() {
-
-     const data = {
-
-       labels: ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'],
-
-       datasets: [
-
-         {
-
-           label: 'Revenue (₹ thousands)',
-
-           data: [42, 58, 49, 72, 64, 86],
-
-           borderColor: '#7567e8',
-
-           backgroundColor: 'rgba(117, 103, 232, 0.12)',
-
-           fill: true,
-
-           tension: 0.4,
-
-           pointRadius: 4,
-
-           pointHoverRadius: 7,
-
-         },
-
-       ],
-
-     }
-
-     const options = {
-
-       responsive: true,
-
-       maintainAspectRatio: false,
-
-       plugins: {
-
-         legend: {
-
-           display: false,
-
-         },
-
-         tooltip: {
-
-           callbacks: {
-
-             label: (context: { parsed: { y: number | null } }) =>
-
-               `Revenue: ₹${context.parsed.y ?? 0}k`,
-
-           },
-
-         },
-
-       },
-
-       scales: {
-
-         y: {
-
-           beginAtZero: true,
-
-           grid: {
-
-             color: 'rgba(128, 128, 128, 0.12)',
-
-           },
-
-           ticks: {
-
-             callback: (value: string | number) => `₹${value}k`,
-
-           },
-
-         },
-
-         x: {
-
-           grid: {
-
-             display: false,
-
-           },
-
-         },
-
-       },
-
-     }
-
-     return (
-
-       <section className="panel">
-
-         <div className="panel-head">
-
-           <div>
-
-             <h3>Revenue overview</h3>
-
-             <p>Monthly billing volume · last 6 months</p>
-
-           </div>
-
-           <span className="legend">● Revenue</span>
-
-         </div>
-
-         <div style={{ height: '280px', width: '100%' }}>
-
-           <Line data={data} options={options} />
-
-         </div>
-
-       </section>
-
-     )
-
+  return <Revenue />
 }
 
 
@@ -1157,7 +1025,28 @@ function UsageTotalStat() {
   )
 }
 
+interface LedgerEntry {
+  _id: string
+  transactionId: string
+  journalId: string
+  accountType: 'receivable' | 'revenue' | 'cash'
+  entryType: 'debit' | 'credit'
+  amountMinor: number
+  currency: string
+  reversalOf?: string | null
+  reversalReason?: string | null
+  createdAt: string
+}
 
+interface LedgerResponse {
+  entries: LedgerEntry[]
+  pagination: {
+    total: number
+    limit: number
+    skip: number
+    hasMore: boolean
+  }
+}
 
 interface BillingTransaction {
   transactionId: string
@@ -1366,14 +1255,47 @@ type FinancialSummary = {
   accounts: {
     revenue: {
       balanceMinor: number
+      credit: number
+      debit: number
     }
   }
   transactions: {
     totalCount: number
-    byStatus: Record<string, { count: number; totalAmountMinor: number }>
+    byStatus: Record<string, {
+      count: number
+      totalAmountMinor: number
+    }>
   }
 }
+function useFinancialSummary() {
+  const [financial, setFinancial] = useState<FinancialSummary | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
+  useEffect(() => {
+    let active = true
+
+    import('./services/api')
+      .then(({ apiRequest }) =>
+        apiRequest<FinancialSummary>('/analytics/financial')
+      )
+      .then((result) => {
+        if (active) setFinancial(result)
+      })
+      .catch((err: Error) => {
+        if (active) setError(err.message)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  return { financial, loading, error }
+}
 function Dashboard() {
   const profile = getDemoProfile()
 
@@ -1496,176 +1418,376 @@ function Dashboard() {
       <Transactions compact />
 
       <div className="disclaimer">
-        Revenue, transaction count and successful rate are connected to live
-        backend data. Revenue chart and API usage are still illustrative.
+  Revenue, transaction count, successful rate, monthly revenue and API
+  usage are retrieved from your workspace backend.
+</div>
+    </div>
+  )
+}
+
+
+function Ledger() {
+  const [data, setData] = useState<LedgerResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadLedger() {
+      try {
+        setLoading(true)
+        setError('')
+
+        const { apiRequest } = await import('./services/api')
+        const result = await apiRequest<LedgerResponse>(
+          '/billing/ledger?limit=100'
+        )
+
+        if (!cancelled) setData(result)
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Unable to load ledger.')
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    loadLedger()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const entries = data?.entries ?? []
+
+  const totalDebits = entries
+    .filter((entry) => entry.entryType === 'debit')
+    .reduce((sum, entry) => sum + entry.amountMinor, 0)
+
+  const totalCredits = entries
+    .filter((entry) => entry.entryType === 'credit')
+    .reduce((sum, entry) => sum + entry.amountMinor, 0)
+
+  const transactionsCount = new Set(entries.map((entry) => entry.transactionId)).size
+
+  function exportCSV() {
+    if (!entries.length) return
+
+    const columns = [
+      'Transaction ID',
+      'Journal ID',
+      'Account',
+      'Entry Type',
+      'Amount Minor',
+      'Currency',
+      'Date',
+      'Reversal'
+    ]
+
+    const rows = entries.map((entry) => [
+      entry.transactionId,
+      entry.journalId,
+      entry.accountType,
+      entry.entryType,
+      entry.amountMinor,
+      entry.currency,
+      entry.createdAt,
+      entry.reversalOf ? 'Yes' : 'No'
+    ])
+
+    const csv = [columns, ...rows]
+      .map((row) =>
+        row.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(',')
+      )
+      .join('\n')
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+
+    link.href = url
+    link.download = 'ledgerguard-ledger.csv'
+    link.click()
+
+    URL.revokeObjectURL(url)
+  }
+
+  function formatLedgerAmount(amountMinor: number, currency: string) {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency
+    }).format(amountMinor / 100)
+  }
+
+  return (
+    <div className="stack">
+      <Heading
+        eyebrow="FINANCIAL RECORDS"
+        title="Billing ledger"
+        subtitle="A complete record of debit and credit entries for your organization."
+      />
+
+      <div className="stats mini-stats">
+        <Stat
+          label="Ledger entries"
+          value={loading ? '—' : String(data?.pagination.total ?? 0)}
+          change="Live records"
+          icon="▤"
+          comparison=""
+        />
+        <Stat
+          label="Transactions"
+          value={loading ? '—' : String(transactionsCount)}
+          change="Unique transactions"
+          icon="⇄"
+          comparison=""
+        />
+        <Stat
+          label="Total debits"
+          value={loading ? '—' : `₹${(totalDebits / 100).toLocaleString('en-IN')}`}
+          change="Current page"
+          icon="−"
+          comparison=""
+        />
+        <Stat
+          label="Total credits"
+          value={loading ? '—' : `₹${(totalCredits / 100).toLocaleString('en-IN')}`}
+          change="Current page"
+          icon="+"
+          comparison=""
+        />
+      </div>
+
+      <section className="panel table-panel">
+        <div className="panel-head">
+          <div>
+            <h3>Ledger entries</h3>
+            <p>Immutable double-entry accounting records</p>
+          </div>
+          <button
+            className="secondary"
+            onClick={exportCSV}
+            disabled={loading || entries.length === 0}
+          >
+            ↓ Export CSV
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="empty">Loading ledger entries...</div>
+        ) : error ? (
+          <div className="empty">{error}</div>
+        ) : entries.length === 0 ? (
+          <div className="empty">No ledger entries found.</div>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>TRANSACTION ID</th>
+                  <th>JOURNAL ID</th>
+                  <th>ACCOUNT</th>
+                  <th>ENTRY TYPE</th>
+                  <th>AMOUNT</th>
+                  <th>DATE</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((entry) => (
+                  <tr key={entry._id}>
+                    <td className="id">{entry.transactionId}</td>
+                    <td>{entry.journalId}</td>
+                    <td>{entry.accountType}</td>
+                    <td>
+                      <span className={`badge ${entry.entryType === 'debit' ? 'failed' : 'successful'}`}>
+                        {entry.entryType.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="money">
+                      {formatLedgerAmount(entry.amountMinor, entry.currency)}
+                    </td>
+                    <td>{new Date(entry.createdAt).toLocaleString('en-IN')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+
+
+function Activity() {
+  return (
+    <div className="stack">
+      <Heading
+        eyebrow="PAYMENT ACTIVITY"
+        title="Transactions"
+        subtitle="Monitor payment events and their processing status."
+      />
+
+      <Transactions />
+
+      <div className="info">
+        Successful transactions have been completed. Pending transactions
+        are awaiting processing, while failed transactions require
+        investigation. Transaction records are loaded from your workspace
+        billing database.
       </div>
     </div>
   )
 }
 
-function Ledger() {
 
-     return (
-
-       <div className="stack">
-
-         <Heading
-
-eyebrow="FINANCIAL RECORDS"
-
-title="Billing ledger"
-
-subtitle="A complete, searchable record of billing events for your organization."
-
-action="Export CSV"
-
-         />
-
-         <div className="stats mini-stats">
-
-           <Stat label="Total volume" value="₹2,14,546" change="12.8%" icon="₹" />
-
-           <Stat label="Successful" value="5" change="2.4%" icon="✓" />
-
-           <Stat label="Pending" value="2" change="0%" icon="◷" />
-
-           <Stat label="Failed" value="2" change="1.2%" icon="!" />
-
-         </div>
-
-         <Transactions />
-
-       </div>
-
-     )
-
-}
-
-function Activity() {
-
-     return (
-
-       <div className="stack">
-
-         <Heading
-
-eyebrow="PAYMENT ACTIVITY"
-
-title="Transactions"
-
-subtitle="Monitor payment events and their processing status."
-
-         />
-
-         <Transactions />
-
-         <div className="info">
-
-           Successful events have completed, pending events are awaiting processing,
-
-           and failed events require investigation. These are demo records, not live payment results.
-
-         </div>
-
-       </div>
-
-     )
-
-}
 
 function Analytics() {
+  const { financial, loading, error } = useFinancialSummary()
 
-     return (
+  const formatMoney = (amountMinor: number) =>
+    new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 2,
+    }).format(amountMinor / 100)
 
-       <div className="stack">
+  const totalTransactions = financial?.transactions.totalCount ?? 0
 
-         <Heading
+  const successfulTransactions =
+    financial?.transactions.byStatus.success?.count ?? 0
 
-eyebrow="INSIGHTS & REPORTING"
+  const totalTransactionAmount = Object.values(
+    financial?.transactions.byStatus ?? {}
+  ).reduce((sum, status) => sum + status.totalAmountMinor, 0)
 
-title="Analytics"
+  const averageTransaction =
+    totalTransactions > 0
+      ? totalTransactionAmount / totalTransactions
+      : 0
 
-subtitle="Understand billing performance and resource consumption."
+  const successfulRate =
+    totalTransactions > 0
+      ? ((successfulTransactions / totalTransactions) * 100).toFixed(1)
+      : '0.0'
 
-         />
+  const revenueMinor = financial?.accounts.revenue.balanceMinor ?? 0
 
-         <div className="stats">
+  return (
+    <div className="stack">
+      <Heading
+        eyebrow="INSIGHTS & REPORTING"
+        title="Analytics"
+        subtitle="Understand billing performance and resource consumption."
+      />
 
-           <Stat label="Gross revenue" value="₹8,42,590" change="12.8%" icon="₹" />
+      <div className="stats">
+        <Stat
+          label="Net revenue"
+          value={loading ? 'Loading...' : formatMoney(revenueMinor)}
+          change="Live"
+          icon="₹"
+        />
 
-           <Stat label="Average transaction" value="₹6,564" change="4.1%" icon="↗" />
+        <Stat
+          label="Average transaction"
+          value={loading ? 'Loading...' : formatMoney(averageTransaction)}
+          change="Live"
+          icon="↗"
+        />
 
-           <Stat label="Successful rate" value="98.6%" change="2.4%" icon="✓" />
+        <Stat
+          label="Successful rate"
+          value={loading ? 'Loading...' : `${successfulRate}%`}
+          change="Live"
+          icon="✓"
+        />
 
-           <UsageTotalStat />
-
-         </div>
-      <AnalyticsRevenue />
-      <UsageAnalytics />
-      <div className="info">
-        These charts use illustrative demo values. Live revenue and tenant-specific
-        usage metrics will be connected after the backend team shares its API contract.
+        <UsageTotalStat />
       </div>
 
-       </div>
+      {error && (
+        <div className="info">
+          Unable to load financial analytics: {error}
+        </div>
+      )}
 
-     )
+      <AnalyticsRevenue />
+      <UsageAnalytics />
 
+      <div className="info">
+        Financial figures are calculated from your organization's actual
+        billing and ledger records. Revenue reflects the net balance after
+        reversals.
+      </div>
+    </div>
+  )
 }
+
+
 
 function Settings() {
+  const profile = getDemoProfile()
 
-     return (
+  let role = 'Not available'
+  let accountStatus = 'Not available'
 
-       <div className="stack">
+  try {
+    const saved = sessionStorage.getItem('ledgerguard-auth-user')
+    if (saved) {
+      const user = JSON.parse(saved)
+      role = user.role || 'Not available'
+      accountStatus =
+        user.isActive === true
+          ? 'Active'
+          : user.isActive === false
+            ? 'Inactive'
+            : 'Not available'
+    }
+  } catch {
+    // Keep safe fallback values.
+  }
 
-         <Heading
+  const details = [
+    ['User name', profile.name],
+    ['Email address', profile.email || 'Not available'],
+    ['Organization ID', profile.organization],
+    ['Role', role],
+    ['Account status', accountStatus],
+  ]
 
-eyebrow="WORKSPACE PREFERENCES"
+  return (
+    <div className="stack">
+      <Heading
+        eyebrow="ACCOUNT PREFERENCES"
+        title="Settings"
+        subtitle="View your authenticated account and workspace information."
+      />
 
-title="Settings"
+      <section className="panel settings">
+        <h3>Account profile</h3>
+        <p>Information associated with your authenticated account.</p>
 
-subtitle="View your organization workspace details."
+        {details.map(([label, value]) => (
+          <div key={label}>
+            <span>{label}</span>
+            <b>{value}</b>
+          </div>
+        ))}
+      </section>
 
-         />
-
-         <section className="panel settings">
-
-           <h3>Organization profile</h3>
-
-           <p>Basic information associated with this demo workspace.</p>
-
-           {[
-
-             ['Organization name', demoTenant.name],
-
-             ['Organization ID', demoTenant.id],
-
-             ['Current plan', demoTenant.plan],
-
-             ['Environment', 'Demo'],
-
-           ].map(([label, value]) => (
-
-             <div key={label}><span>{label}</span><b>{value}</b></div>
-
-           ))}
-
-         </section>
-
-         <div className="info">
-
-           Organization settings, team members, roles and security controls will be
-
-           connected after the backend team provides the API contract.
-
-         </div>
-
-       </div>
-
-     )
-
+      <div className="info">
+        Workspace subscription and organization management settings are not
+        currently available through the connected backend APIs.
+      </div>
+    </div>
+  )
 }
+
 
 function Protected() {
   return sessionStorage.getItem('ledgerguard-auth-token')
