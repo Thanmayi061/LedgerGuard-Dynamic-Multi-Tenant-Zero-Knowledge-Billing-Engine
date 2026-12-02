@@ -1,35 +1,33 @@
 /**
  * Tenant Context Resolver Middleware
- *
- * Resolves the verified organizationId, establishes/retrieves the cached
- * tenant connection via getTenantConnection, attaches it to req.tenantDb,
- * and performs live database verification of active user status and role
- * to prevent trusting stale JWT claims.
+ * Resolves tenant context and verifies authenticated users against the
+ * tenant database. Authenticated tenant access fails closed.
  */
 import { getTenantConnection, getUserModel } from "../config/db.js";
 import { verifyToken } from "../services/auth.service.js";
 import { sendError } from "../utils/response.util.js";
 
 export async function resolveTenant(req, res, next) {
-  // If an Authorization header is present and req.user is not yet populated, decode token
   if (!req.user && req.headers.authorization?.startsWith("Bearer ")) {
     try {
       const token = req.headers.authorization.split(" ")[1];
       req.user = verifyToken(token);
     } catch {
-      // Ignore token parse errors here; authenticate middleware handles strict verification
+      // Authentication middleware handles invalid bearer tokens.
     }
   }
 
-  // Explicit organization specified in request
   const explicitOrgId =
     req.params.organizationId ||
     req.body?.organizationId ||
     req.headers["x-organization-id"] ||
     req.headers["x-tenant-id"];
 
-  // Prevent cross-tenant tampering: if a client explicitly targets another tenant while authenticated
-  if (explicitOrgId && req.user?.organizationId && explicitOrgId.trim() !== req.user.organizationId) {
+  if (
+    explicitOrgId &&
+    req.user?.organizationId &&
+    explicitOrgId.trim() !== req.user.organizationId
+  ) {
     return sendError(
       res,
       "Cross-tenant access violation: Requested organization does not match authenticated token claim.",
@@ -39,10 +37,13 @@ export async function resolveTenant(req, res, next) {
     );
   }
 
-  // Final resolved tenant ID: token claim takes precedence if no explicit target, else explicit target
   const organizationId = req.user?.organizationId || explicitOrgId;
 
-  if (!organizationId || typeof organizationId !== "string" || !organizationId.trim()) {
+  if (
+    !organizationId ||
+    typeof organizationId !== "string" ||
+    !organizationId.trim()
+  ) {
     return sendError(
       res,
       "Organization ID is required to resolve tenant context.",
@@ -54,11 +55,21 @@ export async function resolveTenant(req, res, next) {
 
   const cleanOrgId = organizationId.trim();
 
+  if (req.user?.userId && !req.user.organizationId) {
+    return sendError(
+      res,
+      "Authenticated token is missing its organization claim.",
+      401,
+      null,
+      "INVALID_TENANT_CLAIMS"
+    );
+  }
+
   const uri = process.env.MONGODB_URI;
   if (!uri || uri.includes("<username>") || uri.includes("placeholder")) {
     return sendError(
       res,
-      `Database connection unavailable for organization '${cleanOrgId}'. MONGODB_URI is unconfigured or in placeholder mode.`,
+      "Database connection is not configured.",
       503,
       null,
       "DATABASE_UNAVAILABLE"
@@ -70,27 +81,70 @@ export async function resolveTenant(req, res, next) {
     req.tenantDb = tenantDb;
     req.organizationId = cleanOrgId;
 
-    // Anti-Stale Token Guard: If an authenticated user is calling a tenant endpoint,
-    // verify active status and synchronize role directly from the database
-    if (req.user?.userId && req.user.organizationId === cleanOrgId) {
+    // Login and other unauthenticated tenant-resolution flows have no userId.
+    // Every authenticated tenant user must be verified against the database.
+    if (req.user?.userId) {
+      let freshUser;
+
       try {
         const User = getUserModel(tenantDb);
-        const freshUser = await User.findById(req.user.userId).select("role isActive organizationId").lean();
-        if (freshUser) {
-          if (!freshUser.isActive) {
-            return sendError(res, "User account is deactivated. Access revoked.", 401, null, "ACCOUNT_DEACTIVATED");
-          }
-          // Synchronize role immediately from database to avoid stale elevated privileges
-          req.user.role = freshUser.role;
-        }
-      } catch (err) {
-        // If query fails, proceed with verified token claims
+        freshUser = await User.findById(req.user.userId)
+          .select("role isActive organizationId")
+          .lean();
+      } catch (error) {
+        console.error("[Tenant Security] User verification failed:", error.message);
+        return sendError(
+          res,
+          "Unable to verify your account. Please retry shortly.",
+          503,
+          null,
+          "USER_VERIFICATION_FAILED"
+        );
       }
+
+      if (!freshUser) {
+        return sendError(
+          res,
+          "User account was not found. Please sign in again.",
+          401,
+          null,
+          "USER_NOT_FOUND"
+        );
+      }
+
+      if (freshUser.organizationId !== cleanOrgId) {
+        return sendError(
+          res,
+          "User does not belong to the requested organization.",
+          403,
+          null,
+          "TENANT_ACCESS_DENIED"
+        );
+      }
+
+      if (freshUser.isActive !== true) {
+        return sendError(
+          res,
+          "User account is deactivated. Access revoked.",
+          401,
+          null,
+          "ACCOUNT_DEACTIVATED"
+        );
+      }
+
+      // Use the current database role, not a potentially stale JWT role.
+      req.user.role = freshUser.role;
     }
 
-    next();
+    return next();
   } catch (error) {
     const statusCode = error.statusCode || 500;
-    return sendError(res, error.message, statusCode, null, statusCode === 404 ? "TENANT_NOT_FOUND" : "TENANT_CONNECTION_ERROR");
+    return sendError(
+      res,
+      error.message || "Unable to resolve tenant connection.",
+      statusCode,
+      null,
+      statusCode === 404 ? "TENANT_NOT_FOUND" : "TENANT_CONNECTION_ERROR"
+    );
   }
 }

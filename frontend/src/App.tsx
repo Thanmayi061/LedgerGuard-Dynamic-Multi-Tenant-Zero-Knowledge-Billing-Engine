@@ -1064,6 +1064,14 @@ function Transactions({ compact = false }: { compact?: boolean }) {
   const [transactions, setTransactions] = useState<BillingTransaction[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [amount, setAmount] = useState('')
+  const [description, setDescription] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
+  const [createMessage, setCreateMessage] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
+
 
   useEffect(() => {
     let cancelled = false
@@ -1093,7 +1101,45 @@ function Transactions({ compact = false }: { compact?: boolean }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [refreshKey])
+
+
+  async function handleCreateTransaction(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setCreateError('')
+    setCreateMessage('')
+
+    const rupees = Number(amount)
+    const amountMinor = Math.round(rupees * 100)
+
+    if (!Number.isFinite(rupees) || rupees <= 0 ||
+        !Number.isSafeInteger(amountMinor) || amountMinor < 1) {
+      setCreateError('Enter a valid amount greater than ₹0.00.')
+      return
+    }
+
+    try {
+      setCreating(true)
+      const { apiPost } = await import('./services/api')
+      await apiPost('/billing/transactions', {
+        amountMinor,
+        currency: 'INR',
+        idempotencyKey,
+        description: description.trim() || 'Billing transaction',
+      })
+
+      setCreateMessage('Transaction created successfully. Ledger entries have been recorded.')
+      setAmount('')
+      setDescription('')
+      setIdempotencyKey(crypto.randomUUID())
+      setPage(1)
+      setRefreshKey(value => value + 1)
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'Unable to create transaction.')
+    } finally {
+      setCreating(false)
+    }
+  }
 
   const filtered = useMemo(() => {
     return transactions.filter((t) => {
@@ -1148,6 +1194,30 @@ function Transactions({ compact = false }: { compact?: boolean }) {
         </div>
         {!compact && <small>{filtered.length} results</small>}
       </div>
+
+      {!compact && (
+        <form onSubmit={handleCreateTransaction} className="table-tools"
+          style={{ alignItems: 'end', flexWrap: 'wrap', marginBottom: '18px' }}>
+          <label style={{ display: 'grid', gap: '6px' }}>
+            <span>Amount (₹)</span>
+            <input type="number" min="0.01" step="0.01" required
+              placeholder="e.g. 100.00" value={amount}
+              onChange={event => setAmount(event.target.value)} />
+          </label>
+          <label style={{ display: 'grid', gap: '6px', flex: 1 }}>
+            <span>Description</span>
+            <input type="text" maxLength={200}
+              placeholder="What is this transaction for?"
+              value={description}
+              onChange={event => setDescription(event.target.value)} />
+          </label>
+          <button type="submit" disabled={creating}>
+            {creating ? 'Creating...' : 'Create transaction'}
+          </button>
+          {createError && <p role="alert" style={{ width: '100%' }}>{createError}</p>}
+          {createMessage && <p role="status" style={{ width: '100%' }}>{createMessage}</p>}
+        </form>
+      )}
 
       {!compact && (
         <div className="table-tools">
