@@ -9,7 +9,7 @@
  * 2. Lua script (atomic release only if value matches uuid)
  */
 import crypto from "node:crypto";
-import { getRedisClient, isInMemoryFallbackActive } from "../config/redis.js";
+import { getRedisClient, isInMemoryFallbackActive, waitForRedisReady } from "../config/redis.js";
 import { env } from "../config/env.js";
 
 const DEFAULT_TTL_MS = 10000;
@@ -39,6 +39,7 @@ export async function acquireLock(
   }
 
   const redis = getRedisClient();
+  await waitForRedisReady(redis);
   const lockValue = crypto.randomUUID();
   const retries = options.retries ?? DEFAULT_RETRIES;
   const delayMs = options.delayMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -73,6 +74,7 @@ export async function releaseLock(lockKey, lockValue) {
   if (!lockKey || !lockValue) return false;
   const redis = getRedisClient();
   try {
+    await waitForRedisReady(redis);
     const result = await redis.eval(RELEASE_LOCK_LUA, 1, lockKey, lockValue);
     return result === 1;
   } catch (error) {

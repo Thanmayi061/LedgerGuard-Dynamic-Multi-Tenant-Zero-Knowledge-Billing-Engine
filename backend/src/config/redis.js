@@ -189,9 +189,52 @@ export function isInMemoryFallbackActive() {
   return isInMemoryFallback;
 }
 
+export async function waitForRedisReady(client = getRedisClient(), timeoutMs = 10000) {
+  if (client.status === "ready") return client;
+
+  if (client.status === "end") {
+    throw new Error("Redis connection is closed.");
+  }
+
+  await new Promise((resolve, reject) => {
+    let timer;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      client.removeListener("ready", onReady);
+      client.removeListener("end", onEnd);
+    };
+
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+
+    const onEnd = () => {
+      cleanup();
+      reject(new Error("Redis connection closed before becoming ready."));
+    };
+
+    client.once("ready", onReady);
+    client.once("end", onEnd);
+
+    timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Redis did not become ready within ${timeoutMs}ms.`));
+    }, timeoutMs);
+
+    // Protect against readiness changing during listener setup.
+    if (client.status === "ready") onReady();
+    else if (client.status === "end") onEnd();
+  });
+
+  return client;
+}
+
 export async function checkRedisHealth() {
   const client = getRedisClient();
   try {
+    await waitForRedisReady(client);
     const pong = await client.ping();
     return {
       status: pong === "PONG" ? "connected" : "degraded",
