@@ -11,8 +11,15 @@ import billingRoutes from "./routes/billing.routes.js";
 import usageRoutes from "./routes/usage.routes.js";
 import pricingRoutes from "./routes/pricing.routes.js";
 import analyticsRoutes from "./routes/analytics.routes.js";
+import cors from "cors";
 
 const app = express();
+// Allow requests only from the configured frontend origin.
+app.use(cors({
+  origin: env.FRONTEND_URL,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "x-tenant-id", "Idempotency-Key"],
+}));
 
 // Global body parsing middleware
 app.use(express.json());

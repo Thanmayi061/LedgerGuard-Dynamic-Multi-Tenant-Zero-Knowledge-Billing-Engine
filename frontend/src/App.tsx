@@ -1,3 +1,4 @@
+import { API_BASE } from './services/api'
 import {
 
      Chart as ChartJS,
@@ -140,7 +141,7 @@ function Login() {
        setLoading(true)
 
        try {
-         const response = await fetch('/api/v1/auth/login', {
+         const response = await fetch(`${API_BASE}/auth/login`, {
            method: 'POST',
            headers: {
              'Content-Type': 'application/json',

@@ -46,6 +46,7 @@ if (NODE_ENV === "production" && (!JWT_PRIVATE_KEY || !JWT_PUBLIC_KEY)) {
 }
 
 const REDIS_URL = process.env.REDIS_URL || null;
+const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 
 // Ensure a safe fallback for test mode so importing DB modules doesn't fail on missing URI
 if (!process.env.MONGODB_URI && (NODE_ENV === "test" || !process.env.NODE_ENV)) {
@@ -62,6 +63,7 @@ export const env = {
   JWT_PUBLIC_KEY,
   PLATFORM_ADMIN_SECRET,
   REDIS_URL,
+  FRONTEND_URL,
   isProduction: NODE_ENV === "production",
   isTest: NODE_ENV === "test"
 };
