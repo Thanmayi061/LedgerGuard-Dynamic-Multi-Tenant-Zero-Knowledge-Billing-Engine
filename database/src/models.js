@@ -10,13 +10,18 @@ const organizationSchema = new Schema({
   databaseName: { type: String, required: true, unique: true, match: /^[a-zA-Z0-9_-]+$/ }
 }, { timestamps: true, collection: "organizations", versionKey: false });
 
+
 const userSchema = new Schema({
   organizationId: { type: String, required: true, immutable: true },
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ["admin","manager","member"], default: "member", required: true },
-  isActive: { type: Boolean, default: true, required: true }
+  isActive: { type: Boolean, default: true, required: true },
+
+  // Password reset fields
+  passwordResetTokenHash: { type: String, select: false, default: null },
+  passwordResetExpiresAt: { type: Date, select: false, default: null }
 }, { timestamps: true, collection: "users", versionKey: false });
 userSchema.index({ email: 1 }, { unique: true });
 

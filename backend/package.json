@@ -16,7 +16,8 @@
     "express": "^4.21.2",
     "ioredis": "^6.1.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.9.5"
+    "mongoose": "^9.13.4",
+    "resend": "^6.43.1"
   },
   "devDependencies": {
     "supertest": "^7.0.0"

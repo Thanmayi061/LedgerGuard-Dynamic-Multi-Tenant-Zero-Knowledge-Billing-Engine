@@ -1,4 +1,5 @@
 import { API_BASE } from './services/api'
+import { ForgotPassword, ResetPassword } from './PasswordReset'
 import {
 
      Chart as ChartJS,
@@ -19,6 +20,28 @@ import {
 
 } from 'chart.js'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+function downloadCsv(filename: string, rows: (string | number)[][]) {
+  const escapeCsv = (value: string | number) => {
+    const text = String(value ?? '')
+    return `"${text.replace(/"/g, '""')}"`
+  }
+
+  const csv = rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n')
+  const blob = new Blob(['\uFEFF' + csv], {
+    type: 'text/csv;charset=utf-8;',
+  })
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+
+  URL.revokeObjectURL(url)
+}
 
 import { Line } from 'react-chartjs-2'
 
@@ -106,14 +129,10 @@ const nav = [
 ]
 
 function Login() {
-
-     const go = useNavigate()
-
-     const [org, setOrg] = useState('org_abhishek_test')
-
-     const [email, setEmail] = useState('admin@test.ledgerguard.local')
-
-     const [password, setPassword] = useState('')
+const go = useNavigate()
+     const [org, setOrg] = useState('')
+const [email, setEmail] = useState('')
+const [password, setPassword] = useState('')
 
      const [show, setShow] = useState(false)
 
@@ -248,7 +267,7 @@ placeholder="org_your_company"
 id="email"
 
 type="email"
-
+autoComplete="username"
 value={email}
 
 onChange={(e) => setEmail(e.target.value)}
@@ -258,23 +277,10 @@ placeholder="you@company.com"
              />
 
              <div className="label-line">
-
                <label htmlFor="password">Password</label>
-
-               <button
-
-className="link-button"
-
-type="button"
-
-onClick={() => setError('Password reset will be available after backend authentication is connected.')}
-
-               >
-
+               <Link className="link-button" to="/forgot-password">
                  Forgot password?
-
-               </button>
-
+               </Link>
              </div>
 
              <div className="password-row">
@@ -284,7 +290,7 @@ onClick={() => setError('Password reset will be available after backend authenti
 id="password"
 
 type={show ? 'text' : 'password'}
-
+autoComplete="current-password"
 value={password}
 
 onChange={(e) => setPassword(e.target.value)}
@@ -640,7 +646,7 @@ title,
 subtitle,
 
 action,
-
+onAction,
 }: {
 
      eyebrow: string
@@ -650,6 +656,7 @@ action,
      subtitle: string
 
      action?: string
+      onAction?: () => void
 
 }) {
 
@@ -673,7 +680,8 @@ action,
 
 className="secondary"
 
-onClick={() => window.alert('Export will be connected to the backend later.')}
+onClick={onAction}
+disabled={!onAction}
 
            >
 
@@ -1437,7 +1445,39 @@ function Dashboard() {
     currency: 'INR',
     maximumFractionDigits: 2,
   }).format(revenueMinor / 100)
+    function handleExportReport() {
+    if (!financial) {
+      window.alert('Financial data is not available yet. Please try again.')
+      return
+    }
 
+    const rows: (string | number)[][] = [
+      ['LedgerGuard Dashboard Report'],
+      ['Generated at', new Date().toLocaleString('en-IN')],
+      ['Organization', profile.organization],
+      ['Account holder', profile.name],
+      [],
+      ['Metric', 'Value'],
+      ['Total revenue (INR)', (revenueMinor / 100).toFixed(2)],
+      ['Total transactions', totalTransactions],
+      ['Successful transactions', successfulTransactions],
+      ['Successful rate (%)', successfulRate],
+      [],
+      ['Transaction status', 'Count', 'Amount (minor units)'],
+      ...Object.entries(financial.transactions.byStatus).map(
+        ([status, details]) => [
+          status,
+          details.count,
+          details.totalAmountMinor,
+        ]
+      ),
+    ]
+
+    downloadCsv(
+      `ledgerguard-dashboard-${new Date().toISOString().slice(0, 10)}.csv`,
+      rows
+    )
+  }
   return (
     <div className="stack">
       <Heading
@@ -1445,6 +1485,7 @@ function Dashboard() {
         title={`${greeting}, ${profile.name} ✦`}
         subtitle={`Here's what's happening with ${profile.organization} today.`}
         action="Export report"
+        onAction={financial && !loading ? handleExportReport : undefined}
       />
 
       <div className="stats">
@@ -1871,6 +1912,8 @@ export default function App() {
      return (
 
        <Routes>
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
 
          <Route path="/login" element={<Login />} />
 

@@ -2,12 +2,24 @@
  * Authentication Routes (/api/v1/auth)
  */
 import { Router } from "express";
-import { register, login, getProfile } from "../controllers/auth.controller.js";
+import { createRateLimiter } from "../middleware/rateLimiter.middleware.js";
+import {
+  register,
+  login,
+  getProfile,
+  forgotPassword,
+  resetPassword
+} from "../controllers/auth.controller.js";
 import { authenticate, authorizeRole } from "../middleware/auth.middleware.js";
 import { resolveTenant } from "../middleware/tenant.middleware.js";
 import { sendError } from "../utils/response.util.js";
 
 const router = Router();
+const passwordResetLimiter = createRateLimiter({
+  windowSeconds: 900,
+  maxRequests: 5,
+  keyPrefix: "rl:password-reset"
+});
 
 /**
  * Registration guard: Unauthenticated public registration into existing organizations
@@ -56,8 +68,24 @@ router.post(
   register
 );
 
+
 // Public tenant login
 router.post("/login", resolveTenant, login);
+
+// Public password reset endpoints
+router.post(
+  "/password-reset/request",
+  passwordResetLimiter,
+  resolveTenant,
+  forgotPassword
+);
+
+router.post(
+  "/password-reset/confirm",
+  passwordResetLimiter,
+  resolveTenant,
+  resetPassword
+);
 
 // Authenticated user profile
 router.get("/me", authenticate, getProfile);
